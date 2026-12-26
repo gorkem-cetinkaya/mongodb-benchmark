@@ -1,31 +1,35 @@
+"""Ölçümlerde kullanılan örnek belgeleri üretir: her satırda 10 alanlı bir JSON belgesi."""
+import argparse
 import json
-from faker import Faker
+import os
 import time
 
-fake = Faker()
+from faker import Faker
 
-def generate_docs(n):
- 
-    docs = []
-    for _ in range(n):
-        doc = {}
-        for i in range(10):
-            if i % 2 == 0:
-                doc[f"field{i}"] = fake.random_int(0, 1_000_000)
-            else:
-                doc[f"field{i}"] = fake.word()
-        docs.append(doc)
-    return docs
+from common import positive
+
+
+def document(fake):
+    return {f"field{i}": fake.random_int(0, 1_000_000) if i % 2 == 0 else fake.word() for i in range(10)}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sizes", type=positive, nargs="+", default=[1_000, 10_000, 100_000], metavar="N",
+                        help="belge sayıları (varsayılan: 1000 10000 100000)")
+    opts = parser.parse_args()
+
+    for n in opts.sizes:
+        fake = Faker()
+        fake.seed_instance(n)  # aynı sayı her zaman aynı belgeleri verir
+        filename, start = f"data_{n}.jsonl", time.perf_counter()
+        # Yarıda kalan bir dosya tam bir dosya gibi görünmesin diye adını en son alır.
+        with open(filename + ".part", "w", encoding="utf-8") as file:
+            for _ in range(n):
+                file.write(json.dumps(document(fake), ensure_ascii=False) + "\n")
+        os.replace(filename + ".part", filename)
+        print(f"{filename}: {n:,} belge, {time.perf_counter() - start:.2f} sn")
+
 
 if __name__ == "__main__":
-    sizes = [1_000, 10_000, 100_000, 1_000_000, 10_000_000]
-
-    for n in sizes:
-        print(f"\nÜretiliyor: {n:,} kayıt…")
-        start = time.perf_counter()
-        docs = generate_docs(n)
-        filename = f"data_{n}.json"
-        with open(filename, "w", encoding="utf-8") as f:
-            json.dump(docs, f, ensure_ascii=False)
-        elapsed = time.perf_counter() - start
-        print(f"→ {filename} oluşturuldu: {n:,} belge, süre: {elapsed:.2f} sn")
+    main()

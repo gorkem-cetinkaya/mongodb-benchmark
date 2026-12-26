@@ -3,7 +3,12 @@ bm-env/
 __pycache__/
 *.pyc
 
+.DS_Store
+
 data_*.json
+data_*.jsonl
+data_*.jsonl.part
+results/
 
 !benchmark_results.json
 !batch_benchmark_results.json

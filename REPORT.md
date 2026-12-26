@@ -1,8 +1,8 @@
-# MongoDB CRUD Benchmark Raporu
+# MongoDB Benchmark Raporu
 
 ## 1. Giriş
 
-Bu raporda, MongoDB üzerinde 10 alanlı örnek belgelerle (`field0`…`field9`) **insert**, **update** ve **delete** işlemlerinin farklı ölçeklerdeki (1 000; 10 000; 100 000; 1 000 000; 10 000 000 kayıt) performansını ölçtük. Ayrıca batch size ve paralel işleme etkilerini değerlendirdik.
+Bu raporda, MongoDB üzerinde 10 alanlı örnek belgelerle (`field0`…`field9`) **insert**, **update** ve **delete** işlemlerinin farklı ölçeklerdeki (1 000; 10 000; 100 000; 1 000 000; 10 000 000 kayıt) performansını ölçtük. Ayrıca batch size etkisini değerlendirdik.
 
 ## 2. Test Metodolojisi
 
@@ -13,14 +13,18 @@ Bu raporda, MongoDB üzerinde 10 alanlı örnek belgelerle (`field0`…`field9`)
 
    * `benchmark.py`: insert / update / delete süreleri, `benchmark_results.json`’a yazıldı.
    * `batch_benchmark.py`: 100, 1000, 5000, 10000 batch boyutlarında insert throughput testleri, `batch_benchmark_results.json`’a yazıldı.
-   * Paralel insert testleri (opsiyonel) ile thread sayısının etkisi ölçüldü.
-3. **Değerlendirme Kriterleri**
+   * `insert` 1 000 belgelik gruplarla, `update` ve `delete` ise bütün belgelere tek komutla (`update_many`, `delete_many`) uygulandı.
+3. **Ölçüm Koşulları**
+
+   * Testler yerel bir MongoDB üzerinde, varsayılan ayarlarla yapıldı ve her ölçüm bir kez alındı.
+   * Makine ve MongoDB sürümü kaydedilmedi. Bu yüzden süreler başka sonuçlarla değil, kendi aralarında karşılaştırılmalı.
+4. **Değerlendirme Kriterleri**
 
    * Süre (sn)
    * Throughput (işlem/sn)
-   * İşlemsel karmaşıklığın (O(n^α)) eğim katsayısı
+   * Sürenin belge sayısıyla nasıl büyüdüğü (log-log doğrunun eğimi α)
 
-## 3. CRUD İşlemleri Performansı
+## 3. Ekleme, Güncelleme ve Silme
 
 ### 3.1. Insert Benchmark
 
@@ -61,7 +65,7 @@ Bu raporda, MongoDB üzerinde 10 alanlı örnek belgelerle (`field0`…`field9`)
 |    1 000 000 |    1.8106 |
 |   10 000 000 |   19.7777 |
 
-### 3.4. CRUD Karşılaştırması
+### 3.4. Üç İşlemin Karşılaştırması
 
 ![Insert/Update/Delete Karşılaştırma (log-log)](images/crud_compare.png)
 **Şekil 4.** Tek grafikte Insert, Update ve Delete sürelerinin log-log karşılaştırması.
@@ -73,8 +77,8 @@ Bu raporda, MongoDB üzerinde 10 alanlı örnek belgelerle (`field0`…`field9`)
 
 ### 3.6. Bar Chart ile Süre Karşılaştırması
 
-![CRUD Bar Chart (lineer)](images/crud_barchart.png)
-**Şekil 6.** Lineer eksende CRUD sürelerinin yan yana çubuk grafiği.
+![Insert/Update/Delete çubuk grafiği (lineer)](images/crud_barchart.png)
+**Şekil 6.** Lineer eksende sürelerin yan yana çubuk grafiği.
 
 ## 4. Batch Size Etkisi
 
@@ -95,7 +99,9 @@ Bu raporda, MongoDB üzerinde 10 alanlı örnek belgelerle (`field0`…`field9`)
 ![Batch Boyutuna Göre Throughput](images/batch_throughput.png)
 **Şekil 8.** 100 000 kayıt ekleme sırasında batch boyutunun throughput’a etkisi (log-x).
 
-## 5. Karmaşıklık Analizi (O(n^α))
+## 5. Büyüme Hızı
+
+Sürelerin log-log grafiğine çizilen doğrunun eğimi α. Eğim 1 ise belge sayısı on katına çıkınca süre de on katına çıkar. Bu eğimler beş tekil ölçümden hesaplandı, algoritmanın karmaşıklığını kanıtlamaz.
 
 | Operasyon | Eğim α |
 | --------: | -----: |
@@ -105,7 +111,7 @@ Bu raporda, MongoDB üzerinde 10 alanlı örnek belgelerle (`field0`…`field9`)
 
 ## 6. Sonuç ve Öneriler
 
-* Orta büyüklükte (1k–100k) her üç işlem de milisaniye seviyesinde çalışırken, büyük setlerde saniyeler mertebesine çıkıyor.
-* **Delete** genelde en hızlı, **insert** en yavaş işlem.
-* **Batch size** \~1 000–5 000 aralığında en yüksek throughput sağlanırken, 10 000’de küçük bir düşüş gözlendi.
-* İleri testler için paralel işleme, farklı indeks stratejileri ve WriteConcern ayarlarının etkisi incelenebilir.
+* 100.000 belgeye kadar üç işlem de yarım saniyenin altında, on milyon belgede 20 ile 91 saniye arasında sürdü.
+* 10.000 belgeden başlayarak en hızlı işlem silme, en yavaş işlem ekleme oldu.
+* 100 belgelik gruplar belirgin biçimde daha yavaştı (0,66 saniye). 1.000, 5.000 ve 10.000 belgelik gruplar birbirine çok yakın (0,41 ile 0,43 saniye). Tek koşudan aralarında en iyisi seçilemez.
+* Paralel yazma, farklı indeksler ve WriteConcern ayarları ölçülmedi.

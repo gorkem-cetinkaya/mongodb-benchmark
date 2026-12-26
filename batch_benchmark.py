@@ -1,43 +1,43 @@
-# batch_benchmark.py
+"""Aynı belgeleri farklı büyüklükte gruplarla ekler ve süreleri karşılaştırır."""
+import math
 
-import json
-import time
-from pymongo import MongoClient
+from common import insert, options, run, save, summary, temporary_database
 
-client = MongoClient("mongodb://localhost:27017")
-db = client["benchmark"]
-coll = db["test_collection"]
+BATCH_SIZES = [100, 1_000, 5_000, 10_000]
 
-def load_docs(n):
-    return json.load(open(f"data_{n}.json", encoding="utf-8"))
 
-def benchmark_insert_batch(n, batch_size):
-    docs = load_docs(n)
-    coll.drop()
-    start = time.perf_counter()
-    for i in range(0, len(docs), batch_size):
-        coll.insert_many(docs[i:i+batch_size])
-    return time.perf_counter() - start
+def order(turn):
+    """Her turda sıra bir kayar, yoksa sonraki gruplar hep ısınmış bir sunucuyla yarışır."""
+    first = turn % len(BATCH_SIZES)
+    return BATCH_SIZES[first:] + BATCH_SIZES[:first]
+
+
+def main():
+    # Sekiz turda her grup büyüklüğü her sırada iki kez ölçülür.
+    opts = options(__doc__, sizes=[100_000], repeat=2 * len(BATCH_SIZES)).parse_args()
+    orders = [order(turn) for turn in range(opts.repeat)]
+    with temporary_database(opts.uri) as db:
+        insert(db["warmup"], opts.sizes[0], BATCH_SIZES[0])
+
+        results = []
+        for n in opts.sizes:
+            times = {size: [] for size in BATCH_SIZES}
+            for turn, sizes in enumerate(orders):
+                for size in sizes:
+                    collection = db[f"documents_{n}_{size}_{turn}"]
+                    times[size].append(insert(collection, n, size))
+                    collection.drop()
+            print(f"\n{n:,} belge, {opts.repeat} ölçüm")
+            for size, values in times.items():
+                # 2.000 belge için 5.000 ve 10.000'lik gruplar aynı tek çağrıdır. Bu sayılar onu gösterir.
+                line = {"count": n, "batch_size": size, "largest_batch": min(size, n), "calls": math.ceil(n / size),
+                        **summary(values)}
+                line["throughput_ops_per_s"] = round(n / line["median"])
+                results.append(line)
+                print(f"  {size:>6} belgelik gruplar, {line['calls']} çağrı: ortanca {line['median']:.4f} sn, "
+                      f"en az {min(values):.4f}, en çok {max(values):.4f}, saniyede {line['throughput_ops_per_s']:,} belge")
+        save("batch-benchmark", db, opts, {"order": orders, "results": results})
+
 
 if __name__ == "__main__":
-    n = 100_000 
-    batch_sizes = [100, 1_000, 5_000, 10_000]
-    results = []
-
-    for bs in batch_sizes:
-        t = benchmark_insert_batch(n, bs)
-        ops_per_s = n / t
-        print(f"Batch size {bs}: {t:.2f} sn, throughput: {ops_per_s:.0f} ops/s")
-        results.append({
-            "batch_size": bs,
-            "time_sec": round(t, 4),
-            "throughput_ops_per_s": round(ops_per_s)
-        })
-
-    with open("batch_benchmark_results.json", "w", encoding="utf-8") as f:
-        json.dump({
-            "record_count": n,
-            "results": results
-        }, f, ensure_ascii=False, indent=2)
-
-    print("\nSonuçlar batch_benchmark_results.json dosyasına kaydedildi.")
+    run(main)

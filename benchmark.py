@@ -1,65 +1,43 @@
-import json, time
-from pymongo import MongoClient
+"""Ekleme, güncelleme ve silme sürelerini farklı belge sayılarında ölçer."""
+from common import check, insert, options, run, save, summary, temporary_database, timed
 
-client = MongoClient("mongodb://localhost:27017")
-db = client["benchmark"]
-collection = db["test_collection"]
+BATCH_SIZE = 1_000
 
-def clear_collection():
-    collection.drop()
 
-def benchmark_insert(n, batch_size=1000):
-    with open(f"data_{n}.json", "r", encoding="utf-8") as f:
-        docs = json.load(f)
-    clear_collection()
-    start = time.perf_counter()
-    for i in range(0, len(docs), batch_size):
-        collection.insert_many(docs[i:i+batch_size])
-    return time.perf_counter() - start
+def update(collection, n):
+    result, seconds = timed(collection.update_many, {}, {"$inc": {"field0": 1}})
+    check("Güncelleme için bulunan", result.matched_count, n)
+    check("Güncellenen", result.modified_count, n)
+    return seconds
 
-def benchmark_update(n):
-    with open(f"data_{n}.json", "r", encoding="utf-8") as f:
-        docs = json.load(f)
-    clear_collection()
-    collection.insert_many(docs)
-    start = time.perf_counter()
-    collection.update_many({}, {"$inc": {"field0": 1}})
-    return time.perf_counter() - start
 
-def benchmark_delete(n):
-    with open(f"data_{n}.json", "r", encoding="utf-8") as f:
-        docs = json.load(f)
-    clear_collection()
-    collection.insert_many(docs)
-    start = time.perf_counter()
-    collection.delete_many({})
-    return time.perf_counter() - start
+def delete(collection, n):
+    result, seconds = timed(collection.delete_many, {})
+    check("Silinen", result.deleted_count, n)
+    check("Geriye kalan", collection.count_documents({}), 0)
+    return seconds
+
 
 def main():
-    sizes = [1_000, 10_000, 100_000, 1_000_000, 10_000_000]
-    results = {"insert": [], "update": [], "delete": []}
+    opts = options(__doc__, sizes=[1_000, 10_000, 100_000], repeat=5).parse_args()
+    with temporary_database(opts.uri) as db:
+        insert(db["warmup"], opts.sizes[0], BATCH_SIZE)  # ilk bağlantı ve ilk yazma ölçüme girmesin
 
-    print("=== INSERT Benchmark Başlıyor ===")
-    for n in sizes:
-        t = benchmark_insert(n)
-        print(f"Insert {n:,} belge: {t:.2f} sn")
-        results["insert"].append({"count": n, "time": t})
+        results = {"insert": [], "update": [], "delete": []}
+        for n in opts.sizes:
+            times = {"insert": [], "update": [], "delete": []}
+            for turn in range(opts.repeat):
+                collection = db[f"documents_{n}_{turn}"]
+                times["insert"].append(insert(collection, n, BATCH_SIZE))
+                times["update"].append(update(collection, n))
+                times["delete"].append(delete(collection, n))
+                collection.drop()
+            print(f"\n{n:,} belge, {opts.repeat} ölçüm")
+            for name, values in times.items():
+                results[name].append({"count": n, **summary(values)})
+                print(f"  {name:<7} ortanca {results[name][-1]['median']:.4f} sn, en az {min(values):.4f}, en çok {max(values):.4f}")
+        save("benchmark", db, opts, {"batch_size": BATCH_SIZE, "results": results})
 
-    print("\n=== UPDATE Benchmark Başlıyor ===")
-    for n in sizes:
-        t = benchmark_update(n)
-        print(f"Update {n:,} belge: {t:.2f} sn")
-        results["update"].append({"count": n, "time": t})
-
-    print("\n=== DELETE Benchmark Başlıyor ===")
-    for n in sizes:
-        t = benchmark_delete(n)
-        print(f"Delete {n:,} belge: {t:.2f} sn")
-        results["delete"].append({"count": n, "time": t})
-
-    with open("benchmark_results.json", "w", encoding="utf-8") as f:
-        json.dump(results, f, ensure_ascii=False, indent=2)
-    print("\nSonuçlar benchmark_results.json dosyasına kaydedildi.")
 
 if __name__ == "__main__":
-    main()
+    run(main)
