@@ -86,3 +86,7 @@ Bu sunucuya önce birinin verisi olabilecek üç şey konur: eski sürümün sil
 ```bash
 python -m unittest discover tests
 ```
+
+## Lisans
+
+Kod [MIT lisansı](./LICENSE) ile kullanılabilir.
